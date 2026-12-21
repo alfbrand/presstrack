@@ -913,6 +913,8 @@
     </div>
     <div style="flex-shrink:0;border-top:0.5px solid var(--border);padding:12px 1.25rem;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <button class="btn btn-primary" id="iv-import-btn" onclick="ivCommit()" disabled>Add to inventory</button>
+      <button class="btn" onclick="importAddStock()">+ Add stock</button>
+      <button class="btn" onclick="importRefresh()" title="Re-check lines against current inventory">↻ Refresh stock</button>
       <button class="btn" onclick="closeSlideout('inv')">Close</button>
     </div>
   </div>
@@ -941,6 +943,8 @@
     </div>
     <div style="flex-shrink:0;border-top:0.5px solid var(--border);padding:12px 1.25rem;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <button class="btn btn-primary" id="etsy-import-btn" onclick="etsyCommit()" disabled>Import</button>
+      <button class="btn" onclick="importAddStock()">+ Add stock</button>
+      <button class="btn" onclick="importRefresh()" title="Re-check lines against current inventory">↻ Refresh stock</button>
       <button class="btn" onclick="closeSlideout('etsy')">Close</button>
       <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:5px;cursor:pointer;margin-left:auto"><input type="checkbox" id="etsy-allowshort" onchange="etsyAllowShort=this.checked;etsyRender()"> Log short lines anyway (stock floors at 0)</label>
     </div>
@@ -3270,7 +3274,21 @@ function closeSlideout(which) {
   if(which === 'press') {
     pressResUsage = [];
   }
-  document.getElementById(`slideout-${which}`).classList.remove('open');
+  const el = document.getElementById(`slideout-${which}`);
+  el.classList.remove('open'); el.style.zIndex = '';
+  // Back to an import panel that was left open underneath: re-check its lines against current stock
+  if(which === 'add' || which === 'manual-adj') importRefresh();
+}
+function importPanelOpen() {
+  return ['etsy','inv'].some(w => document.getElementById('slideout-'+w)?.classList.contains('open'));
+}
+function importRefresh() {
+  if(document.getElementById('slideout-etsy')?.classList.contains('open')) etsyRender();
+  if(document.getElementById('slideout-inv')?.classList.contains('open')) ivRender();
+}
+function importAddStock() {   // open Add stock on top of the import panel; closing it refreshes the lines
+  openSlideout('add');
+  document.getElementById('slideout-add').style.zIndex = 160;
 }
 function closeSlideoutIfOutside(e, which) {
   if(e.target === document.getElementById(`slideout-${which}`)) closeSlideout(which);
