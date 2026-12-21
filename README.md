@@ -26,6 +26,21 @@ Inventory and order manager built for decorated apparel businesses — screen pr
 - Per-shop color coding on order pills (set in Settings → Shops)
 - Deducts inventory on submit; closing without submitting returns everything
 
+### Etsy Order Import
+- **Import Etsy CSV** on the Order Log tab reads Etsy's *Sold Order Items* CSV (one CSV per shop)
+- Garment type, color and size come from the **Variations** column (e.g. `Style & Size:Adult T-Shirt L,Color:Navy`)
+- Match each Etsy garment type to a blank once (or mark it "Don't track" for mugs, etc.); matches are remembered, with per-listing overrides and color aliases
+- Review screen shows ready / short on stock / needs attention before anything is logged; nothing deducts until you click Import
+- Order # = Etsy Order ID, date = Date Shipped (falls back to Sale Date); lines already imported or already in the log are skipped, so overlapping CSVs are safe
+- Buyer names and addresses in the CSV are never read or stored
+
+### Supplier Invoice Import
+- **Import invoice** on the Inventory tab reads an All Day Shirts invoice PDF (or pasted invoice text) and adds the lines to inventory as new cost lots
+- Match each invoice style code and color code to your blank once; matches are remembered, so later invoices import in one click
+- Checks the item count and subtotal against the invoice; unit cost is the invoice line price; supplier and supplier order # (the Order #) are filled in automatically
+- Warns before re-importing an order that already has lots in inventory
+- The PDF reader (pdf.js) is downloaded from cdnjs only when you pick a PDF; use "Paste invoice text instead" if you are offline
+
 ### Reservations
 - **Working reservation** — click **Reserve** on any inventory row to add 1 unit to a running cart; a sticky amber bar shows what's building
 - **Reservations slide-out** — review, name, and save working reservations; or build one from scratch line by line

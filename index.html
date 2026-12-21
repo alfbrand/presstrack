@@ -387,6 +387,7 @@
             <select id="inv-pivot-type" onchange="renderCurrentInvView()" style="padding:6px 10px;font-size:13px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text)"></select>
           </div>
           <button class="btn btn-primary" onclick="openSlideout('add')">+ Add stock</button>
+          <button class="btn" onclick="openInvoiceImport()">Import invoice</button>
           <button class="btn" onclick="openSlideout('reserve')" id="inv-reserve-btn"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline;vertical-align:middle;margin-right:4px"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Reservations</button>
         </div>
       </div>
@@ -691,6 +692,7 @@
         </div>
         <div style="display:flex;gap:8px;align-items:center">
           <button class="btn btn-sm" onclick="toggleLogSort()" id="log-sort-btn" title="Toggle date sort">Date ▼</button>
+          <button class="btn" onclick="openEtsyImport()">Import Etsy CSV</button>
           <button class="btn btn-primary" onclick="openSlideout('press')">+ New press order</button>
         </div>
       </div>
@@ -886,6 +888,64 @@
 </div>
 
 </div><!-- /app-shell -->
+
+<!-- SUPPLIER INVOICE IMPORT SLIDE-OUT -->
+<div class="slideout-overlay" id="slideout-inv" onclick="closeSlideoutIfOutside(event, 'inv')">
+  <div class="slideout-panel" style="width:min(1040px,100vw)">
+    <div class="slideout-header">
+      <h2>Import supplier invoice</h2>
+      <button class="btn-icon" onclick="closeSlideout('inv')">✕</button>
+    </div>
+    <div class="slideout-body">
+      <div id="iv-alert"></div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+        <div class="field" style="flex:1;min-width:240px">
+          <span class="label">All Day Shirts invoice (PDF)</span>
+          <input type="file" id="iv-file" accept="application/pdf,.pdf" onchange="ivLoadFile(this)">
+        </div>
+        <button class="btn btn-sm" onclick="const w=document.getElementById('iv-paste-wrap');w.style.display=w.style.display==='none'?'block':'none'">Paste invoice text instead</button>
+      </div>
+      <div id="iv-paste-wrap" style="display:none;margin-bottom:12px">
+        <textarea id="iv-paste" rows="6" placeholder="Open the PDF, select all, copy, and paste here" style="width:100%;font-size:12px;padding:8px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text)"></textarea>
+        <button class="btn btn-sm" style="margin-top:6px" onclick="ivReadPasted()">Read text</button>
+      </div>
+      <div id="iv-stage"></div>
+    </div>
+    <div style="flex-shrink:0;border-top:0.5px solid var(--border);padding:12px 1.25rem;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button class="btn btn-primary" id="iv-import-btn" onclick="ivCommit()" disabled>Add to inventory</button>
+      <button class="btn" onclick="closeSlideout('inv')">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ETSY ORDER IMPORT SLIDE-OUT -->
+<div class="slideout-overlay" id="slideout-etsy" onclick="closeSlideoutIfOutside(event, 'etsy')">
+  <div class="slideout-panel" style="width:min(1040px,100vw)">
+    <div class="slideout-header">
+      <h2>Import Etsy orders</h2>
+      <button class="btn-icon" onclick="closeSlideout('etsy')">✕</button>
+    </div>
+    <div class="slideout-body">
+      <div id="etsy-alert"></div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px">
+        <div class="field" style="min-width:190px">
+          <span class="label">Shop</span>
+          <select id="etsy-shop" onchange="etsyUpdateBtn()"></select>
+        </div>
+        <div class="field" style="flex:1;min-width:240px">
+          <span class="label">Etsy Order Items CSV</span>
+          <input type="file" id="etsy-file" accept=".csv,text/csv" onchange="etsyLoadFile(this)">
+        </div>
+      </div>
+      <div id="etsy-stage"></div>
+    </div>
+    <div style="flex-shrink:0;border-top:0.5px solid var(--border);padding:12px 1.25rem;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button class="btn btn-primary" id="etsy-import-btn" onclick="etsyCommit()" disabled>Import</button>
+      <button class="btn" onclick="closeSlideout('etsy')">Close</button>
+      <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:5px;cursor:pointer;margin-left:auto"><input type="checkbox" id="etsy-allowshort" onchange="etsyAllowShort=this.checked;etsyRender()"> Log short lines anyway (stock floors at 0)</label>
+    </div>
+  </div>
+</div>
 
 <!-- MANUAL ADJUSTMENT SLIDE-OUT -->
 <div class="slideout-overlay" id="slideout-manual-adj" onclick="closeSlideoutIfOutside(event, 'manual-adj')">
@@ -1357,6 +1417,7 @@ let stockLog  = JSON.parse(localStorage.getItem('pt_slog')   || '[]');
 
 let reservations = JSON.parse(localStorage.getItem('pt_reservations') || '[]');
 function saveReservations() { try { localStorage.setItem('pt_reservations', JSON.stringify(reservations)); } catch(e){} }
+const DEFAULT_TYPES  = ['T-shirt','Sweatshirt','Hoodie','Tote bag'];
 const DEFAULT_BRANDS = ['Gildan','Bella+Canvas','Next Level','Comfort Colors','Hanes','AS Colour'];
 const DEFAULT_COLORS = ['White','Black','Navy','Gray','Red','Royal Blue','Forest Green','Maroon','Sand','Natural'];
 const BRAND_STYLES   = {
@@ -2251,7 +2312,7 @@ function confirmDeleteSelectedLots() {
   setTimeout(() => { const el = document.getElementById('delete-lots-preview'); if(el) el.innerHTML=''; }, 4000);
 }
 function exportData() {
-  const data = { inventory, orderLog, stockLog, adjustmentLog, reservations, retiredShops, customTypes, customBrands, customColors, customShops, shopColors, customSuppliers, brandStyles, exportedAt: new Date().toISOString() };
+  const data = { inventory, orderLog, stockLog, adjustmentLog, reservations, retiredShops, customTypes, customBrands, customColors, customShops, shopColors, customSuppliers, brandStyles, etsyMap, ivMap, exportedAt: new Date().toISOString() };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -2278,7 +2339,9 @@ function importData(e) {
       shopColors   = data.shopColors   || {};
       customSuppliers = data.customSuppliers || [];
       brandStyles  = data.brandStyles  || {};
-      save(); saveLog(); saveStockLog(); saveOptions();
+      etsyMap      = data.etsyMap      || {};
+      ivMap        = data.ivMap        || {};
+      save(); saveLog(); saveStockLog(); saveAdjLog(); saveEtsyMap(); saveIvMap(); saveOptions();
       closeSettings();
       showTab('inventory');
       alert('Backup imported successfully!');
@@ -4409,6 +4472,685 @@ function submitPressOrder() {
   document.getElementById('press-order-num').value='';
   document.getElementById('press-note').value='';
   populatePressDropdowns();
+}
+
+// ── ETSY ORDER ITEMS IMPORT ─────────────────────────────────────────────────
+// Reads Etsy's "Sold Order Items" CSV, matches each line to a blank in inventory
+// (garment type from the Variations column, remembered per listing), lets you review,
+// then logs the lines as press orders (order # = Etsy Order ID) and deducts stock FIFO.
+// Buyer names / addresses in the CSV are never read or stored.
+let etsyMap = (()=>{ try { return JSON.parse(localStorage.getItem('pt_etsy_map')||'{}'); } catch(e){ return {}; } })();
+function saveEtsyMap() { try { localStorage.setItem('pt_etsy_map', JSON.stringify(etsyMap)); } catch(e){} }
+let etsyRows = [], etsyKindList = [];
+let etsyAllowShort = false, etsyOnlyAttn = false, etsyOpenEdit = null;
+const ETSY_SEL = 'font-size:12px;padding:3px 5px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);max-width:150px';
+
+function etsyEsc(s) { return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function etsyUnescape(s) {
+  return String(s||'').replace(/&#(\d+);/g,(m,n)=>String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi,(m,n)=>String.fromCharCode(parseInt(n,16)))
+    .replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+}
+const etsyUniq = a => [...new Set(a)];
+
+// Full-text CSV parser (handles quoted commas, quotes, and line breaks inside quotes)
+function etsyParseCSV(text) {
+  if(text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const rows = []; let row = [], cur = '', q = false;
+  for(let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if(q) {
+      if(c === '"') { if(text[i+1] === '"') { cur += '"'; i++; } else q = false; }
+      else cur += c;
+    } else if(c === '"') q = true;
+    else if(c === ',') { row.push(cur); cur = ''; }
+    else if(c === '\n' || c === '\r') {
+      if(c === '\r' && text[i+1] === '\n') i++;
+      row.push(cur); cur = '';
+      if(row.some(x => x !== '')) rows.push(row);
+      row = [];
+    } else cur += c;
+  }
+  row.push(cur);
+  if(row.some(x => x !== '')) rows.push(row);
+  return rows;
+}
+
+function etsyParseDate(s) {
+  s = (s||'').trim(); if(!s) return null;
+  let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if(m) { let y = +m[3]; if(y < 100) y += 2000; return new Date(y, +m[1]-1, +m[2], 12); }
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(m) return new Date(+m[1], +m[2]-1, +m[3], 12);
+  const d = new Date(s);
+  return isNaN(d) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);
+}
+
+function etsyNormSize(s) {
+  const u = String(s||'').trim().toUpperCase().replace(/\s+/g,'');
+  if(!u) return '';
+  if(u === 'XXL') return '2XL';
+  if(u === 'XXXL') return '3XL';
+  const m = u.match(/^(\d{1,2})(?:MO|MONTHS?)$/);
+  if(m) return m[1] + 'mo';
+  if(/^(XS|S|M|L|XL|[2-6]XL|NB|[2-5]T)$/.test(u)) return u;
+  if(u === 'ONESIZE') return 'One size';
+  return '';
+}
+
+// "Style & Size:Adult T-Shirt L,Color:Navy,Personalization:..." → { kind, size, color }
+function etsyParseVar(raw) {
+  let v = etsyUnescape(raw);
+  if(/^(Personali[sz]ation|Photo):/i.test(v)) v = '';
+  v = v.split(/,\s*(?:Personali[sz]ation|Photo|Add[^:,]*):/i)[0];
+  const d = {};
+  v.split(/,\s*(?=[A-Za-z][A-Za-z &\/]*:)/).forEach(p => {
+    const i = p.indexOf(':');
+    if(i > 0) d[p.slice(0,i).trim()] = p.slice(i+1).trim();
+  });
+  const styleText = d['Style & Size'] ?? d['Style'] ?? d['Mug Type & Size'] ?? d['Volume'] ?? d['Type'] ?? '';
+  let kind = styleText, size = '';
+  if(d['Size']) {
+    size = etsyNormSize(d['Size']);
+    kind = d['Style'] ?? d['Type'] ?? '';
+  } else {
+    const m = styleText.match(/^(.*?)[\s:]*\b(XS|S|M|L|XL|[2-6]XL|XXL|[2-5]T|NB|\d{1,2}\s*(?:mo|months?))\s*$/i);
+    if(m) { kind = m[1]; size = etsyNormSize(m[2]); }
+  }
+  kind = kind.replace(/[\s:]+$/,'').trim() || '(no style listed)';
+  return { kind, size, color: d['Color'] || d['Colour'] || d['Primary Color'] || '' };
+}
+
+function etsyColorPool() { return etsyUniq([...customColors, ...inventory.map(i=>i.color)]).filter(Boolean); }
+function etsyMatchColor(c) {
+  const lc = (c||'').trim().toLowerCase(); if(!lc) return '';
+  if(etsyMap['C|'+lc]) return etsyMap['C|'+lc];
+  return etsyColorPool().find(x => x.toLowerCase() === lc) || '';
+}
+
+// ── inventory option helpers ──
+function etsyTypes()      { return etsyUniq(inventory.map(i=>i.type)).sort(); }
+function etsyBrands(t)    { return etsyUniq(inventory.filter(i=>i.type===t).map(i=>i.brand)).sort(); }
+function etsyStyles(t,b)  { return etsyUniq(inventory.filter(i=>i.type===t&&i.brand===b).map(i=>i.style||'')).sort(); }
+function etsyBlankItems(bl) { return inventory.filter(i=>i.type===bl.type&&i.brand===bl.brand&&(i.style||'')===(bl.style||'')); }
+function etsyColorsFor(bl) { return etsyUniq(etsyBlankItems(bl).map(i=>i.color)).sort(); }
+function etsySizesFor(bl, color) {
+  const order = SIZES_ALL;
+  return etsyUniq(etsyBlankItems(bl).filter(i=>!color||i.color===color).map(i=>i.size))
+    .sort((a,b)=>order.indexOf(a)-order.indexOf(b));
+}
+function etsyOpts(list, cur, ph) {
+  return (ph!=null ? `<option value="">${etsyEsc(ph)}</option>` : '') +
+    list.map(v => `<option value="${etsyEsc(v)}"${v===cur?' selected':''}>${etsyEsc(v===''?'(no style)':v)}</option>`).join('');
+}
+
+// ── open / load ──
+function openEtsyImport() {
+  etsyRows = []; etsyOpenEdit = null; etsyAllowShort = false; etsyOnlyAttn = false;
+  const shops = customShops.filter(s => !retiredShops.includes(s));
+  const logShop = document.getElementById('log-filter-shop')?.value || '';
+  document.getElementById('etsy-shop').innerHTML = '<option value="">Select shop…</option>' +
+    shops.map(s => `<option value="${etsyEsc(s)}"${s===logShop?' selected':''}>${etsyEsc(s)}</option>`).join('');
+  document.getElementById('etsy-file').value = '';
+  document.getElementById('etsy-allowshort').checked = false;
+  document.getElementById('etsy-alert').innerHTML = '';
+  etsyRender();
+  openSlideout('etsy');
+}
+function etsyAlert(kind, msg) {
+  const el = document.getElementById('etsy-alert');
+  el.innerHTML = `<div class="alert alert-${kind}">${etsyEsc(msg)}</div>`;
+  if(kind !== 'error') setTimeout(()=>{ el.innerHTML=''; }, 6000);
+}
+function etsyLoadFile(inp) {
+  const f = inp.files && inp.files[0]; if(!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { try { etsyIngest(String(rd.result)); } catch(e) { etsyRows = []; etsyRender(); etsyAlert('error', e.message); } };
+  rd.readAsText(f);
+}
+function etsyIngest(text) {
+  const grid = etsyParseCSV(text);
+  if(grid.length < 2) throw new Error('That file is empty.');
+  const hdr = grid[0].map(h => h.trim().toLowerCase());
+  const col = n => hdr.indexOf(n);
+  const miss = ['order id','quantity','variations','listing id'].filter(n => col(n) < 0);
+  if(miss.length) throw new Error('This doesn\'t look like Etsy\'s Order Items CSV (missing column: ' + miss.join(', ') + ').');
+  const get = (g, n) => { const i = col(n); return i < 0 ? '' : (g[i]||'').trim(); };
+  const today = new Date(); today.setHours(12,0,0,0);
+  const rows = [];
+  grid.slice(1).forEach((g, idx) => {
+    const orderId = get(g,'order id'); if(!orderId) return;
+    const txn = get(g,'transaction id');
+    const p = etsyParseVar(get(g,'variations'));
+    let date = etsyParseDate(get(g,'date shipped')) || etsyParseDate(get(g,'sale date')) || today;
+    if(date > today) date = today;
+    rows.push({
+      key: orderId + '|' + (txn || idx), orderId, listing: get(g,'listing id'),
+      name: get(g,'item name'), qty: Math.max(1, parseInt(get(g,'quantity')) || 1), date,
+      kind: p.kind, parsedSize: p.size, etsyColor: p.color,
+      off: false, ovColor: '', ovSize: ''
+    });
+  });
+  if(!rows.length) throw new Error('No order lines found in that file.');
+  rows.sort((a,b) => a.date - b.date || a.orderId.localeCompare(b.orderId));
+  etsyRows = rows; etsyOpenEdit = null;
+  etsyRender();
+}
+
+// ── resolve each line against mappings + inventory ──
+function etsyResolve(r) {
+  const lm = etsyMap['L|'+r.listing+'|'+r.kind], km = etsyMap['K|'+r.kind];
+  const m = lm || km || null;
+  // Mugs are handled by a print-on-demand provider, not in house: never tracked
+  r.auto = !m && (/\bmugs?\b/i.test(r.name) || /fluid ounces|\boz\b/i.test(r.kind));
+  r.skip = r.auto || !!(m && m.skip);
+  r.blank = (m && !m.skip) ? { type:m.type, brand:m.brand, style:m.style||'' } : null;
+  r.blankSrc = lm ? 'listing' : (km ? 'kind' : '');
+  r.color = r.ovColor || etsyMatchColor(r.etsyColor);
+  r.size = r.ovSize || r.parsedSize;
+  if(r.blank) {
+    if(!r.size) { const sz = etsySizesFor(r.blank, ''); if(sz.length === 1) r.size = sz[0]; }
+    if(!r.color && !r.etsyColor) { const cs = etsyColorsFor(r.blank); if(cs.length === 1) r.color = cs[0]; }
+  }
+  r.item = (r.blank && r.color && r.size) ? getItem(r.blank.type, r.blank.brand, r.blank.style, r.color, r.size) : null;
+}
+function etsyComputeStatus() {
+  const manual = new Set(orderLog.filter(o => !o.etsyKey).map(o => String(o.orderNum)));
+  const done = new Set(orderLog.filter(o => o.etsyKey).map(o => o.etsyKey));
+  const demand = new Map();
+  etsyRows.forEach(r => {
+    etsyResolve(r);
+    r.left = null;
+    if(done.has(r.key))          { r.status = 'dup';  r.why = 'Already imported'; return; }
+    if(manual.has(r.orderId))    { r.status = 'dup';  r.why = 'Order # already in log'; return; }
+    if(r.skip)                   { r.status = 'skip'; return; }
+    if(!r.blank)                 { r.status = 'needblank'; return; }
+    if(!r.color)                 { r.status = 'needcolor'; return; }
+    if(!r.size)                  { r.status = 'needsize'; return; }
+    if(!r.item)                  { r.status = 'noitem'; return; }
+    const used = demand.get(r.item) || 0;
+    r.left = availableQty(r.item) - used;
+    if(!r.off) demand.set(r.item, used + r.qty);
+    r.status = r.qty > r.left ? 'short' : 'ready';
+  });
+}
+function etsyImportable(r) { return !r.off && (r.status === 'ready' || (r.status === 'short' && etsyAllowShort)); }
+const etsyAttn = r => ['needblank','needcolor','needsize','noitem','short'].includes(r.status);
+
+// ── mapping handlers ──
+function etsyKindChange(i, which) {
+  const kind = etsyKindList[i], g = id => { const e = document.getElementById(id + i); return e ? e.value : ''; };
+  let t = g('ek-t-'), b = g('ek-b-'), s = g('ek-s-');
+  if(t === '__skip') etsyMap['K|'+kind] = { skip:true };
+  else if(!t) delete etsyMap['K|'+kind];
+  else {
+    if(which === 't') { b = etsyBrands(t)[0] || ''; s = etsyStyles(t,b)[0] ?? ''; }
+    else if(which === 'b') s = etsyStyles(t,b)[0] ?? '';
+    etsyMap['K|'+kind] = { type:t, brand:b, style:s };
+  }
+  saveEtsyMap(); etsyRender();
+}
+function etsyEditToggle(i) { etsyOpenEdit = etsyOpenEdit === i ? null : i; etsyRender(); }
+function etsyRowChange(i, which) {
+  const r = etsyRows[i], g = id => { const e = document.getElementById(id + i); return e ? e.value : ''; };
+  let t = g('er-t-'), b = g('er-b-'), s = g('er-s-'); const c = g('er-c-'), z = g('er-z-');
+  if(which === 't') { b = etsyBrands(t)[0] || ''; s = etsyStyles(t,b)[0] ?? ''; }
+  if(which === 'b') s = etsyStyles(t,b)[0] ?? '';
+  if(t && b && (!r.blank || t !== r.blank.type || b !== r.blank.brand || s !== r.blank.style)) {
+    etsyMap['L|'+r.listing+'|'+r.kind] = { type:t, brand:b, style:s };
+  }
+  if(c && c !== r.color) {
+    const lc = (r.etsyColor||'').toLowerCase();
+    const known = etsyColorPool().some(x => x.toLowerCase() === lc);
+    if(r.etsyColor && !known) etsyMap['C|'+lc] = c;   // Etsy's color name isn't one of yours: remember the alias
+    else r.ovColor = c;                                 // otherwise it's just this line
+  }
+  if(z && z !== r.size) r.ovSize = z;
+  saveEtsyMap(); etsyRender();
+}
+function etsySkipListing(i, on) {
+  const r = etsyRows[i], k = 'L|'+r.listing+'|'+r.kind;
+  if(on) etsyMap[k] = { skip:true }; else delete etsyMap[k];
+  saveEtsyMap(); etsyRender();
+}
+function etsyToggleOff(i, checked) { etsyRows[i].off = !checked; etsyRender(); }
+function etsyResetMaps() {
+  if(!confirm('Forget all saved Etsy matches (garment types, listing overrides, color aliases)?')) return;
+  etsyMap = {}; saveEtsyMap(); etsyRender();
+}
+
+// ── render ──
+function etsyBadge(r) {
+  const warn = t => `<span class="badge badge-low">${t}</span>`;
+  const gray = t => `<span class="badge" style="background:var(--bg2);color:var(--text2)">${t}</span>`;
+  switch(r.status) {
+    case 'ready':     return `<span class="badge badge-ok">Ready</span>`;
+    case 'short':     return warn(`Short · ${Math.max(0, r.left)} left`);
+    case 'needblank': return warn('Pick garment');
+    case 'needcolor': return warn(r.etsyColor ? `Color "${etsyEsc(r.etsyColor)}"?` : 'Pick color');
+    case 'needsize':  return warn('Pick size');
+    case 'noitem':    return warn('Not in inventory');
+    case 'skip':      return gray(r.auto ? 'Mug · not in house' : 'Not tracked');
+    case 'dup':       return gray(etsyEsc(r.why));
+  }
+  return '';
+}
+function etsyKindRow(kind, i) {
+  const m = etsyMap['K|'+kind], skip = m && m.skip;
+  const n = etsyRows.filter(r => r.kind === kind && r.status !== 'dup').length;
+  const t = m && !skip ? m.type : '';
+  let h = `<tr><td style="font-weight:600;white-space:nowrap">${etsyEsc(kind)}</td><td style="color:var(--text2)">${n}</td><td><div style="display:flex;gap:6px;flex-wrap:wrap">`;
+  h += `<select id="ek-t-${i}" style="${ETSY_SEL}" onchange="etsyKindChange(${i},'t')"><option value="">Choose blank…</option><option value="__skip"${skip?' selected':''}>Don't track (mugs, etc.)</option>${etsyOpts(etsyTypes(), t)}</select>`;
+  if(m && !skip) {
+    h += `<select id="ek-b-${i}" style="${ETSY_SEL}" onchange="etsyKindChange(${i},'b')">${etsyOpts(etsyBrands(m.type), m.brand)}</select>`;
+    h += `<select id="ek-s-${i}" style="${ETSY_SEL}" onchange="etsyKindChange(${i},'s')">${etsyOpts(etsyStyles(m.type,m.brand), m.style||'')}</select>`;
+  }
+  return h + '</div></td></tr>';
+}
+function etsyEditRow(r, i) {
+  const bl = r.blank || { type:'', brand:'', style:'' };
+  const colors = etsyUniq([...(r.blank ? etsyColorsFor(bl) : []), r.color].filter(Boolean));
+  const sizes  = etsyUniq([...(r.blank ? etsySizesFor(bl, r.color) : []), r.size].filter(Boolean));
+  const skipKey = 'L|'+r.listing+'|'+r.kind, listingSkipped = etsyMap[skipKey] && etsyMap[skipKey].skip;
+  return `<tr><td colspan="8" style="background:var(--bg2)"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:4px 0">
+    <select id="er-t-${i}" style="${ETSY_SEL}" onchange="etsyRowChange(${i},'t')">${etsyOpts(etsyTypes(), bl.type, 'Type…')}</select>
+    <select id="er-b-${i}" style="${ETSY_SEL}" onchange="etsyRowChange(${i},'b')">${etsyOpts(bl.type?etsyBrands(bl.type):[], bl.brand, 'Brand…')}</select>
+    <select id="er-s-${i}" style="${ETSY_SEL}" onchange="etsyRowChange(${i},'s')">${etsyOpts(bl.brand?etsyStyles(bl.type,bl.brand):[], bl.style||'')}</select>
+    <select id="er-c-${i}" style="${ETSY_SEL}" onchange="etsyRowChange(${i},'c')">${etsyOpts(colors, r.color, 'Color…')}</select>
+    <select id="er-z-${i}" style="${ETSY_SEL}" onchange="etsyRowChange(${i},'z')">${etsyOpts(sizes, r.size, 'Size…')}</select>
+    <button class="btn btn-sm" onclick="etsySkipListing(${i},${!listingSkipped})">${listingSkipped?'Track this listing again':"Don't track this listing"}</button>
+    <span style="font-size:11px;color:var(--text2)">Blank changes are remembered for this listing + garment type.</span>
+  </div></td></tr>`;
+}
+function etsyRender() {
+  const host = document.getElementById('etsy-stage'); if(!host) return;
+  const body = host.closest('.slideout-body'), top = body ? body.scrollTop : 0;
+  if(!etsyRows.length) {
+    host.innerHTML = '<p style="font-size:13px;color:var(--text2)">Choose the shop, then the CSV from Etsy (Shop Manager → Settings → Options → Download Data → Order Items). Each line is matched to a blank using the Variations column; matches are remembered, so repeat listings come in automatically next time.</p>';
+    etsyUpdateBtn(); return;
+  }
+  etsyComputeStatus();
+  const c = s => etsyRows.filter(r => r.status === s).length;
+  const attn = etsyRows.filter(etsyAttn).length;
+  etsyKindList = etsyUniq(etsyRows.filter(r => r.status !== 'dup' && !r.auto).map(r => r.kind));
+  let h = `<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-bottom:12px">
+    <span><b>${etsyRows.length}</b> lines · ${etsyUniq(etsyRows.map(r=>r.orderId)).length} orders</span>
+    <span style="color:var(--success-text)"><b>${c('ready')}</b> ready</span>
+    <span style="color:var(--warn-text)"><b>${attn}</b> need attention</span>
+    <span style="color:var(--text2)">${c('skip')} not tracked · ${c('dup')} already logged</span></div>`;
+  if(etsyKindList.length) {
+    h += `<p class="sub-label">1 · Match garment types</p><div class="tbl-wrap" style="margin-bottom:14px"><table><thead><tr><th>Etsy style</th><th>Lines</th><th>Blank in inventory</th></tr></thead><tbody>${etsyKindList.map((k,i)=>etsyKindRow(k,i)).join('')}</tbody></table></div>`;
+  }
+  h += `<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:6px"><p class="sub-label" style="margin:0">2 · Review lines</p>
+    <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" ${etsyOnlyAttn?'checked':''} onchange="etsyOnlyAttn=this.checked;etsyRender()"> Only show lines needing attention</label></div>
+    <div class="tbl-wrap"><table><thead><tr><th></th><th>Date</th><th>Order #</th><th>Item</th><th>Qty</th><th>Matched to</th><th>Status</th><th></th></tr></thead><tbody>`;
+  let shown = 0;
+  etsyRows.forEach((r, i) => {
+    if(etsyOnlyAttn && !etsyAttn(r)) return;
+    shown++;
+    const match = (r.blank && r.color && r.size)
+      ? `${etsyEsc(r.blank.brand)} ${etsyEsc(r.blank.style)} · ${etsyEsc(r.color)} · ${etsyEsc(r.size)}`
+      : `<span style="color:var(--text2)">${etsyEsc(r.etsyColor||'?')} · ${etsyEsc(r.parsedSize||'?')}</span>`;
+    const dim = (r.status === 'dup' || r.status === 'skip' || r.off) ? 'opacity:.55' : '';
+    h += `<tr style="${dim}"><td>${(r.status==='dup'||r.status==='skip')?'':`<input type="checkbox" ${r.off?'':'checked'} onchange="etsyToggleOff(${i},this.checked)">`}</td>
+      <td style="white-space:nowrap">${r.date.toLocaleDateString('en-US',{month:'short',day:'numeric'})}</td>
+      <td style="white-space:nowrap;font-size:12px">${etsyEsc(r.orderId)}</td>
+      <td style="white-space:normal;font-size:12px;max-width:260px">${etsyEsc(r.name.length>58?r.name.slice(0,58)+'…':r.name)}<div style="color:var(--text2)">${etsyEsc(r.kind)}</div></td>
+      <td style="font-weight:600">${r.qty}</td><td style="white-space:normal;font-size:12px">${match}</td><td>${etsyBadge(r)}</td>
+      <td>${r.status==='dup'?'':`<button class="btn btn-sm" onclick="etsyEditToggle(${i})">${etsyOpenEdit===i?'Close':'Edit'}</button>`}</td></tr>`;
+    if(etsyOpenEdit === i) h += etsyEditRow(r, i);
+  });
+  if(!shown) h += '<tr><td colspan="8" style="text-align:center;color:var(--text2);padding:1rem">Nothing needs attention.</td></tr>';
+  h += `</tbody></table></div><p style="margin-top:10px"><button class="btn btn-sm" onclick="etsyResetMaps()">Reset saved matches</button></p>`;
+  host.innerHTML = h;
+  if(body) body.scrollTop = top;
+  etsyUpdateBtn();
+}
+function etsyUpdateBtn() {
+  const btn = document.getElementById('etsy-import-btn'); if(!btn) return;
+  const rows = etsyRows.filter(etsyImportable), units = rows.reduce((s,r)=>s+r.qty, 0);
+  btn.textContent = rows.length ? `Import ${rows.length} line${rows.length!==1?'s':''} (${units} unit${units!==1?'s':''})` : 'Import';
+  btn.disabled = !rows.length;
+}
+
+// ── commit ──
+function etsyCommit() {
+  const shop = document.getElementById('etsy-shop').value;
+  if(!shop) { etsyAlert('error', 'Select the shop these orders belong to.'); return; }
+  etsyComputeStatus();
+  const rows = etsyRows.filter(etsyImportable);
+  if(!rows.length) return;
+  const units = rows.reduce((s,r)=>s+r.qty, 0);
+  if(!confirm(`Log ${rows.length} line${rows.length!==1?'s':''} (${units} units) for ${shop} and deduct them from inventory?`)) return;
+  const base = Date.now();
+  rows.forEach((r, idx) => {
+    const item = r.item, cost = deductFIFO(item, r.qty);
+    orderLog.unshift({
+      id: base + idx, isoDate: r.date.toISOString(),
+      date: r.date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}),
+      shop, orderNum: r.orderId, note: 'Etsy import',
+      type: item.type, brand: item.brand, style: item.style||'', color: item.color, size: item.size,
+      qty: r.qty, blankCost: cost, etsyKey: r.key, etsyListingId: r.listing
+    });
+  });
+  save(); saveLog();
+  const left = etsyRows.filter(r => !r.off && etsyAttn(r) && !etsyImportable(r)).length;
+  etsyRender(); updateLogFilters(); renderLog(); updateStats(); renderCurrentInvView();
+  etsyAlert('success', `Logged ${rows.length} line${rows.length!==1?'s':''} (${units} units).` + (left ? ` ${left} line${left!==1?'s':''} still need attention — fix them here, or re-upload the file later (already-imported lines are skipped).` : ''));
+}
+
+// ── SUPPLIER INVOICE (PDF) IMPORT ───────────────────────────────────────────
+// Reads an All Day Shirts invoice PDF (or pasted invoice text), matches each line to a blank,
+// lets you review, then adds the lines to inventory as new cost lots (supplier + order # filled in).
+// The PDF reader (pdf.js) is only downloaded the first time you pick a PDF.
+const IV_SUPPLIER = 'All Day Shirts';
+const IV_PDFJS    = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+const IV_WORKER   = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+let ivMap = (()=>{ try { return JSON.parse(localStorage.getItem('pt_inv_map')||'{}'); } catch(e){ return {}; } })();
+function saveIvMap() { try { localStorage.setItem('pt_inv_map', JSON.stringify(ivMap)); } catch(e){} }
+let ivInv = null, ivStyleList = [], ivColorList = [], ivDraft = {}, ivAnyway = false, ivLotDate = '';
+const IV_SEL = ETSY_SEL;
+const IV_SIZE_SFX = { SM:'S', MD:'M', LG:'L', XS:'XS', XL:'XL', XXL:'2XL', '2XL':'2XL', '3XL':'3XL', '4XL':'4XL', '5XL':'5XL', OSFA:'One size', OS:'One size' };
+
+function ivLoadPdfJs() {
+  return new Promise((resolve, reject) => {
+    if(window.pdfjsLib) return resolve(window.pdfjsLib);
+    const s = document.createElement('script');
+    s.src = IV_PDFJS;
+    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = IV_WORKER; resolve(window.pdfjsLib); };
+    s.onerror = () => reject(new Error('Could not load the PDF reader (are you offline?). Use "Paste invoice text instead".'));
+    document.head.appendChild(s);
+  });
+}
+
+// ── meta (order #, dates, totals) from any text ──
+function ivMeta(text) {
+  const g = (re) => { const m = text.match(re); return m ? m[1] : ''; };
+  const money = (re) => { const v = g(re); return v === '' ? null : parseFloat(v.replace(/,/g,'')); };
+  return {
+    orderNo: g(/Order\s*#:\s*([A-Za-z0-9-]+)/), invoiceNo: g(/Invoice\s*#:\s*([A-Za-z0-9-]+)/),
+    orderDate: g(/Order Date:\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/), invoiceDate: g(/Invoice Date:\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/),
+    totalItems: parseInt(g(/Total Items:\s*(\d+)/)) || null,
+    subtotal: money(/Subtotal:\s*\$([\d,]+\.\d{2})/), discount: money(/Discount:\s*-?\s*\$([\d,]+\.\d{2})/),
+    shipping: money(/Shipping:\s*\$([\d,]+\.\d{2})/), tax: money(/Sales Tax:\s*\$([\d,]+\.\d{2})/),
+    total: money(/(?:^|\s)Total:\s*\$([\d,]+\.\d{2})/),
+    looksRight: /alldayshirts/i.test(text) || /All Day Shirts/i.test(text)
+  };
+}
+const ivMoney = s => parseFloat(String(s||'').replace(/[$,\s]/g,'')) || 0;
+const IV_SKU = /^([A-Z0-9-]+)_([A-Z0-9]+)_([A-Z0-9]+)$/i;
+
+// ── PDF: use column positions so wrapped cells (e.g. "HEATHER DK" / "GREY") stay in the right column ──
+function ivParseItems(items) {
+  items = items.filter(i => i.s.trim()).map(i => ({ s:i.s.trim(), x:i.x, y:i.y }));
+  const lines = {};
+  items.forEach(i => { const k = Math.round(i.y/3); (lines[k] = lines[k] || []).push(i); });
+  const text = Object.keys(lines).map(Number).sort((a,b)=>b-a).map(k => lines[k].sort((a,b)=>a.x-b.x).map(i=>i.s).join(' ')).join('\n');
+  const meta = ivMeta(text);
+  const hdr = items.find(i => i.s === 'Item' && items.some(j => j.s === 'Description' && Math.abs(j.y - i.y) < 3));
+  if(!hdr) throw new Error('Could not find the item table in that PDF.');
+  const hx = {}; items.filter(i => Math.abs(i.y - hdr.y) < 3).forEach(i => { hx[i.s] = i.x; });
+  if(['Brand','Description','Color','Size','Quantity','Price','Total'].some(k => hx[k] == null)) throw new Error('The item table headings were not what I expected.');
+  const cut = { brand:hx.Brand-3, desc:hx.Description-3, color:hx.Color-3, size:hx.Size-3, qty:hx.Quantity-3, price:hx.Price-3, total:(hx.Price+hx.Total)/2 };
+  const body = items.filter(i => i.y < hdr.y - 4);
+  const itemCol = body.filter(i => i.x < cut.brand);
+  const skus = itemCol.filter(i => IV_SKU.test(i.s)).sort((a,b)=>b.y-a.y);
+  const rows = skus.map(sk => {
+    const above = itemCol.filter(i => !IV_SKU.test(i.s) && i.y > sk.y && i.y - sk.y < 22).sort((a,b)=>a.y-b.y)[0];
+    return { sku: sk.s, top: (above ? above.y : sk.y + 12) + 8, bottom: sk.y - 8, cells: { brand:[], desc:[], color:[], size:[], qty:[], price:[], total:[] } };
+  });
+  body.filter(i => i.x >= cut.brand).forEach(i => {
+    const r = rows.find(r => i.y <= r.top && i.y >= r.bottom);
+    if(!r) return;
+    const col = i.x < cut.desc ? 'brand' : i.x < cut.color ? 'desc' : i.x < cut.size ? 'color' : i.x < cut.qty ? 'size' : i.x < cut.price ? 'qty' : i.x < cut.total ? 'price' : 'total';
+    r.cells[col].push(i);
+  });
+  const cell = a => a.sort((p,q)=>q.y-p.y || p.x-q.x).map(i=>i.s).join(' ');
+  return { meta, lines: rows.map(r => ({ sku:r.sku, brandText:cell(r.cells.brand), descText:cell(r.cells.desc), colorText:cell(r.cells.color), sizeText:cell(r.cells.size),
+    qty:parseInt(cell(r.cells.qty))||0, price:ivMoney(cell(r.cells.price)), lineTotal:ivMoney(cell(r.cells.total)) })) };
+}
+
+// ── pasted text (no positions): anchor on the SKU lines, read size/qty/price/total from the end of each block ──
+function ivParseText(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const meta = ivMeta(lines.join('\n'));
+  const skuIdx = [];
+  lines.forEach((l, i) => { if(IV_SKU.test(l)) skuIdx.push(i); });
+  const out = [];
+  skuIdx.forEach((si, n) => {
+    let end = n + 1 < skuIdx.length ? skuIdx[n+1] - 1 : lines.length;     // line before the next row's style-code line
+    for(let k = si + 1; k < end; k++) if(/^Subtotal:/i.test(lines[k])) { end = k; break; }
+    const block = lines.slice(si + 1, end).join(' ').replace(/\s+/g,' ').trim();
+    const m = block.match(/^(.*?)\s+(\S+)\s+(\d+)\s+\$([\d,]+\.\d{2})\s+\$([\d,]+\.\d{2})/);
+    if(!m) return;
+    const pre = m[1], sp = pre.indexOf(' ');
+    const brandText = sp > 0 ? pre.slice(0, sp) : pre, rest = sp > 0 ? pre.slice(sp+1) : '';
+    let descText = rest, colorText = '', last = null, re = /(?:\boz\.?|T-?Shirt|Tee|Sweatshirt|Hoodie|Pullover|Fleece|Tank|Polo|Shirt)\s+(?=\S)/gi, mm;
+    while((mm = re.exec(rest))) last = mm;
+    if(last) { descText = rest.slice(0, last.index + last[0].length).trim(); colorText = rest.slice(last.index + last[0].length).trim(); }
+    out.push({ sku:lines[si], brandText, descText, colorText, sizeText:m[2], qty:parseInt(m[3]), price:ivMoney(m[4]), lineTotal:ivMoney(m[5]) });
+  });
+  return { meta, lines: out };
+}
+
+// ── load / build invoice state ──
+function ivBuild(parsed) {
+  const meta = parsed.meta;
+  if(!parsed.lines.length) throw new Error('No item lines found. If this is a scanned or image-only PDF, try pasting the text instead.');
+  const rows = parsed.lines.map(l => {
+    const m = l.sku.match(IV_SKU);
+    const sfx = (m ? m[3] : '').toUpperCase();
+    return { ...l, styleCode: m ? m[1].toUpperCase() : l.sku, colorCode: m ? m[2].toUpperCase() : '',
+      size: IV_SIZE_SFX[sfx] || etsyNormSize(sfx) || etsyNormSize(l.sizeText), off: false };
+  });
+  const warn = [];
+  const qtySum = rows.reduce((s,r)=>s+r.qty, 0), sub = Math.round(rows.reduce((s,r)=>s+r.lineTotal, 0) * 100) / 100;
+  if(meta.totalItems != null && meta.totalItems !== qtySum) warn.push(`Invoice says ${meta.totalItems} items but the lines add up to ${qtySum}.`);
+  if(meta.subtotal != null && Math.abs(meta.subtotal - sub) > 0.01) warn.push(`Invoice subtotal is ${fmt(meta.subtotal)} but the lines add up to ${fmt(sub)}.`);
+  rows.forEach(r => { if(Math.abs(r.qty * r.price - r.lineTotal) > 0.011) warn.push(`${r.sku}: qty × price doesn't equal the line total.`); });
+  if(!meta.orderNo) warn.push('Could not find the order number.');
+  if(!meta.looksRight) warn.push('This doesn\'t look like an All Day Shirts invoice — check the lines carefully.');
+  const d = etsyParseDate(meta.orderDate) || etsyParseDate(meta.invoiceDate) || new Date();
+  ivLotDate = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  ivInv = { meta, rows, warn, qtySum, sub }; ivDraft = {}; ivAnyway = false;
+  ivRender();
+}
+
+function openInvoiceImport() {
+  ivInv = null; ivDraft = {}; ivAnyway = false;
+  document.getElementById('iv-file').value = '';
+  document.getElementById('iv-paste').value = '';
+  document.getElementById('iv-paste-wrap').style.display = 'none';
+  document.getElementById('iv-alert').innerHTML = '';
+  ivRender(); openSlideout('inv');
+}
+function ivAlert(kind, msg) {
+  const el = document.getElementById('iv-alert');
+  el.innerHTML = `<div class="alert alert-${kind}">${etsyEsc(msg)}</div>`;
+  if(kind !== 'error') setTimeout(()=>{ el.innerHTML=''; }, 6000);
+}
+async function ivLoadFile(inp) {
+  const f = inp.files && inp.files[0]; if(!f) return;
+  document.getElementById('iv-alert').innerHTML = '';
+  try {
+    const lib = await ivLoadPdfJs();
+    const doc = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+    let items = [], yOff = 0;
+    for(let p = 1; p <= doc.numPages; p++) {
+      const tc = await (await doc.getPage(p)).getTextContent();
+      tc.items.forEach(i => items.push({ s:i.str, x:Math.round(i.transform[4]), y:Math.round(i.transform[5]) - yOff }));
+      yOff += 2000;   // keep later pages below earlier ones
+    }
+    ivBuild(ivParseItems(items));
+  } catch(e) { ivInv = null; ivRender(); ivAlert('error', e.message); }
+}
+function ivReadPasted() {
+  try { ivBuild(ivParseText(document.getElementById('iv-paste').value)); document.getElementById('iv-alert').innerHTML = ''; }
+  catch(e) { ivInv = null; ivRender(); ivAlert('error', e.message); }
+}
+
+// ── resolve ──
+function ivBlank(r) { return ivMap['S|ADS|' + r.styleCode] || null; }
+function ivColor(r) {
+  const cc = ivMap['CC|' + r.styleCode + '|' + r.colorCode]; if(cc) return cc;
+  const lc = (r.colorText||'').toLowerCase(); if(!lc) return '';
+  if(ivMap['CA|' + lc]) return ivMap['CA|' + lc];
+  return etsyColorPool().find(c => c.toLowerCase() === lc) || '';
+}
+function ivStatus(r) {
+  r.blank = ivBlank(r); r.color = ivColor(r); r.item = null;
+  if(!r.blank) return r.status = 'needblank';
+  if(!r.color) return r.status = 'needcolor';
+  if(!r.size)  return r.status = 'needsize';
+  r.item = getItem(r.blank.type, r.blank.brand, r.blank.style || '', r.color, r.size);
+  return r.status = 'ready';
+}
+function ivImportable(r) { return !r.off && r.status === 'ready'; }
+function ivDupLots() {
+  if(!ivInv || !ivInv.meta.orderNo) return 0;
+  return inventory.reduce((n, i) => n + i.lots.filter(l => l.supplierOrder === ivInv.meta.orderNo).length, 0);
+}
+
+// ── guesses for first-time styles ──
+function ivGuess(r) {
+  const d = (r.descText || '').toLowerCase(), types = customTypes;
+  const find = kw => types.find(t => t.toLowerCase().includes(kw));
+  const type = /sweat|crewneck|fleece/.test(d) ? find('sweat') : /hood/.test(d) ? find('hood') : /t-?shirt|tee/.test(d) ? (find('shirt') || find('tee')) : '';
+  const bt = (r.brandText || '').trim();
+  const brand = customBrands.find(b => b.toLowerCase() === bt.toLowerCase()) || (bt ? toTitleCase(bt) : '');
+  const style = brand && stylesForBrand(brand).includes(r.styleCode) ? r.styleCode : '';
+  return { type: type || '', brand, style };
+}
+
+// ── handlers ──
+function ivOptsWithNew(list, cur, ph, newLabel) {
+  const all = etsyUniq([...list, cur].filter(Boolean));
+  return `<option value="">${etsyEsc(ph)}</option>` + all.map(v => `<option value="${etsyEsc(v)}"${v===cur?' selected':''}>${etsyEsc(v)}</option>`).join('') + `<option value="__new__">${newLabel}</option>`;
+}
+function ivBlankChange(i, which) {
+  const code = ivStyleList[i].code, rep = ivStyleList[i].rep;
+  const g = id => { const e = document.getElementById(id + i); return e ? e.value : ''; };
+  const cur = ivDraft[code] || ivBlank({ styleCode: code }) || ivGuess(rep);
+  let t = g('iv-t-'), b = g('iv-b-'), s = g('iv-s-');
+  const ask = (label, def) => { const v = prompt(label, def || ''); return v ? v.trim() : ''; };
+  if(t === '__new__') t = ask('New type (e.g. T-shirt):', '') ;
+  if(b === '__new__') b = ask('New brand:', rep.brandText);
+  if(s === '__new__') s = ask('New style / SKU:', code);
+  if(which === 't' && t !== cur.type) { s = ''; }
+  if(which === 'b' && b !== cur.brand) { s = (b && stylesForBrand(normalizeBrand(b)).includes(code)) ? code : ''; }
+  const d = { type: t ? normalizeType(t) : '', brand: b ? normalizeBrand(b) : '', style: s === '__none__' ? '__none__' : (s ? normalizeStyle(s) : '') };
+  ivDraft[code] = d;
+  if(d.type && d.brand && d.style) { ivMap['S|ADS|' + code] = { type:d.type, brand:d.brand, style: d.style === '__none__' ? '' : d.style }; saveIvMap(); }
+  else delete ivMap['S|ADS|' + code];
+  ivRender();
+}
+function ivColorChange(i) {
+  const grp = ivColorList[i];
+  let v = document.getElementById('iv-c-' + i).value;
+  if(v === '__new__') { v = (prompt('New color name:', toTitleCase(grp.text || '')) || '').trim(); if(v) v = toTitleCase(v); }
+  if(v) {
+    ivMap['CC|' + grp.style + '|' + grp.code] = v;
+    if(grp.text) ivMap['CA|' + grp.text.toLowerCase()] = v;
+  } else {
+    delete ivMap['CC|' + grp.style + '|' + grp.code];
+    if(grp.text) delete ivMap['CA|' + grp.text.toLowerCase()];
+  }
+  saveIvMap(); ivRender();
+}
+function ivToggle(i, on) { ivInv.rows[i].off = !on; ivRender(); }
+function ivResetMaps() {
+  if(!confirm('Forget all saved invoice matches (styles and colors)?')) return;
+  ivMap = {}; ivDraft = {}; saveIvMap(); ivRender();
+}
+
+// ── render ──
+function ivRender() {
+  const host = document.getElementById('iv-stage'); if(!host) return;
+  const body = host.closest('.slideout-body'), top = body ? body.scrollTop : 0;
+  if(!ivInv) {
+    host.innerHTML = '<p style="font-size:13px;color:var(--text2)">Choose the invoice PDF from All Day Shirts. Each line is matched to a blank once (by style code and color code) and remembered, so future invoices import with a single click.</p>';
+    ivUpdateBtn(); return;
+  }
+  const inv = ivInv, m = inv.meta; inv.rows.forEach(ivStatus);
+  const dup = ivDupLots();
+  let h = `<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin-bottom:8px">
+    <span><b>${etsyEsc(IV_SUPPLIER)}</b></span><span>Order # <b>${etsyEsc(m.orderNo||'?')}</b></span><span>Invoice ${etsyEsc(m.invoiceNo||'?')}</span>
+    <span>${inv.rows.length} lines · <b>${inv.qtySum}</b> units · ${fmt(inv.sub)}</span>
+    <label style="display:flex;align-items:center;gap:6px">Lot date <input type="date" value="${ivLotDate}" onchange="ivLotDate=this.value" style="padding:3px 6px;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text)"></label></div>`;
+  if(!inv.warn.length) h += `<p style="font-size:12px;color:var(--success-text);margin:0 0 12px">✓ Item count and subtotal match the invoice. Unit cost = invoice line price${m.discount?` (the ${fmt(m.discount)} discount, shipping and tax are not added to cost)`:''}.</p>`;
+  else h += inv.warn.map(w => `<div class="alert alert-error" style="margin-bottom:6px">${etsyEsc(w)}</div>`).join('');
+  if(dup) h += `<div class="alert alert-error" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><span>Order ${etsyEsc(m.orderNo)} already has ${dup} lot${dup!==1?'s':''} in inventory. Importing again would double-add this stock.</span><label style="font-size:12px;display:flex;align-items:center;gap:5px"><input type="checkbox" ${ivAnyway?'checked':''} onchange="ivAnyway=this.checked;ivUpdateBtn()"> Import anyway</label></div>`;
+
+  // 1 · styles
+  const seen = new Map(); inv.rows.forEach(r => { if(!seen.has(r.styleCode)) seen.set(r.styleCode, { code:r.styleCode, rep:r, n:0 }); seen.get(r.styleCode).n += r.qty; });
+  ivStyleList = [...seen.values()];
+  h += `<p class="sub-label">1 · Match products</p><div class="tbl-wrap" style="margin-bottom:14px"><table><thead><tr><th>Invoice style</th><th>Units</th><th>Blank in your inventory</th></tr></thead><tbody>`;
+  ivStyleList.forEach((s, i) => {
+    const saved = ivMap['S|ADS|' + s.code], d = ivDraft[s.code] || (saved ? { type:saved.type, brand:saved.brand, style: saved.style || '__none__' } : ivGuess(s.rep));
+    const styles = d.brand ? stylesForBrand(d.brand) : [];
+    h += `<tr><td style="white-space:normal"><b>${etsyEsc(s.code)}</b><div style="font-size:11px;color:var(--text2)">${etsyEsc(s.rep.brandText)} ${etsyEsc(s.rep.descText)}</div></td><td>${s.n}</td><td><div style="display:flex;gap:6px;flex-wrap:wrap">
+      <select id="iv-t-${i}" style="${IV_SEL}" onchange="ivBlankChange(${i},'t')">${ivOptsWithNew(customTypes, d.type, 'Type…', '+ New type…')}</select>
+      <select id="iv-b-${i}" style="${IV_SEL}" onchange="ivBlankChange(${i},'b')">${ivOptsWithNew(customBrands, d.brand, 'Brand…', '+ New brand…')}</select>
+      <select id="iv-s-${i}" style="${IV_SEL}" onchange="ivBlankChange(${i},'s')">${ivOptsWithNew(styles, d.style==='__none__'?'':d.style, 'Style…', '+ New style…').replace('<option value="__new__">', `<option value="__none__"${d.style==='__none__'?' selected':''}>(no style)</option><option value="__new__">`)}</select></div></td></tr>`;
+  });
+  h += '</tbody></table></div>';
+
+  // 2 · colors
+  const cg = new Map(); inv.rows.forEach(r => { const k = r.styleCode + '|' + r.colorCode; if(!cg.has(k)) cg.set(k, { style:r.styleCode, code:r.colorCode, text:r.colorText, n:0, cur:r.color }); cg.get(k).n += r.qty; });
+  ivColorList = [...cg.values()];
+  h += `<p class="sub-label">2 · Match colors</p><div class="tbl-wrap" style="margin-bottom:14px"><table><thead><tr><th>Invoice color</th><th>Style</th><th>Units</th><th>Your color</th></tr></thead><tbody>`;
+  ivColorList.forEach((g, i) => {
+    h += `<tr><td><b>${etsyEsc(g.text||'(blank)')}</b></td><td style="color:var(--text2)">${etsyEsc(g.style)}</td><td>${g.n}</td><td><select id="iv-c-${i}" style="${IV_SEL}" onchange="ivColorChange(${i})">${ivOptsWithNew(etsyColorPool().sort(), g.cur, 'Choose color…', '+ New color…')}</select></td></tr>`;
+  });
+  h += '</tbody></table></div>';
+
+  // 3 · lines
+  h += `<p class="sub-label">3 · Lines to add</p><div class="tbl-wrap"><table><thead><tr><th></th><th>Item</th><th>Matched to</th><th>Size</th><th>Qty</th><th>Cost</th><th>Result</th></tr></thead><tbody>`;
+  inv.rows.forEach((r, i) => {
+    const ok = r.status === 'ready';
+    const match = r.blank && r.color ? `${etsyEsc(r.blank.brand)} ${etsyEsc(r.blank.style)} · ${etsyEsc(r.color)}` : '<span style="color:var(--text2)">—</span>';
+    const res = r.status === 'needblank' ? '<span class="badge badge-low">Match product</span>' : r.status === 'needcolor' ? '<span class="badge badge-low">Match color</span>' : r.status === 'needsize' ? '<span class="badge badge-low">Size?</span>'
+      : r.item ? `<span class="badge badge-ok">Adds to existing · ${itemTotalQty(r.item)} on hand</span>` : '<span class="badge badge-ok">New SKU</span>';
+    h += `<tr style="${r.off?'opacity:.55':''}"><td>${ok?`<input type="checkbox" ${r.off?'':'checked'} onchange="ivToggle(${i},this.checked)">`:''}</td><td style="font-size:12px;white-space:nowrap">${etsyEsc(r.sku)}</td><td style="font-size:12px;white-space:normal">${match}</td><td style="font-weight:600">${etsyEsc(r.size||'?')}</td><td style="font-weight:600">${r.qty}</td><td>${fmt(r.price)}</td><td>${res}</td></tr>`;
+  });
+  h += `</tbody></table></div><p style="margin-top:10px"><button class="btn btn-sm" onclick="ivResetMaps()">Reset saved matches</button></p>`;
+  host.innerHTML = h;
+  if(body) body.scrollTop = top;
+  ivUpdateBtn();
+}
+function ivUpdateBtn() {
+  const btn = document.getElementById('iv-import-btn'); if(!btn) return;
+  const rows = ivInv ? ivInv.rows.filter(ivImportable) : [], units = rows.reduce((s,r)=>s+r.qty, 0);
+  btn.textContent = rows.length ? `Add ${units} unit${units!==1?'s':''} (${rows.length} line${rows.length!==1?'s':''}) to inventory` : 'Add to inventory';
+  btn.disabled = !rows.length || (ivDupLots() > 0 && !ivAnyway);
+}
+
+// ── commit ──
+function ivCommit() {
+  if(!ivInv) return;
+  ivInv.rows.forEach(ivStatus);
+  const rows = ivInv.rows.filter(ivImportable);
+  if(!rows.length) return;
+  const units = rows.reduce((s,r)=>s+r.qty, 0), order = ivInv.meta.orderNo || '';
+  const pending = ivInv.rows.filter(r => !r.off && r.status !== 'ready').length;
+  if(!confirm(`Add ${units} units (${rows.length} line${rows.length!==1?'s':''}) from order ${order || '(no order #)'} to inventory${pending?`\n\n${pending} line${pending!==1?'s':''} still need matching and will NOT be added.`:''}?`)) return;
+  const iso = new Date((ivLotDate || new Date().toISOString().slice(0,10)) + 'T12:00:00').toISOString();
+  let added = 0, updated = 0;
+  rows.forEach(r => {
+    const { type, brand, style } = r.blank, color = r.color, size = r.size;
+    if(!customTypes.includes(type))   customTypes.push(type);
+    if(!customBrands.includes(brand)) customBrands.push(brand);
+    if(!customColors.includes(color)) customColors.push(color);
+    if(style) { if(!brandStyles[brand]) brandStyles[brand] = []; if(!brandStyles[brand].includes(style)) brandStyles[brand].push(style); }
+    if(!customSuppliers.includes(IV_SUPPLIER)) customSuppliers.push(IV_SUPPLIER);
+    const lot = { qty:r.qty, origQty:r.qty, cost:Math.round(r.price*100)/100, isoDate:iso, supplier:IV_SUPPLIER, supplierOrder:order };
+    const existing = getItem(type, brand, style || '', color, size);
+    if(existing) { existing.lots.push(lot); existing.qty = itemTotalQty(existing); updated++; }
+    else { inventory.push({ type, brand, style:style||'', color, size, qty:r.qty, lots:[lot] }); added++; }
+  });
+  saveOptions(); save(); updateFilters(); updateStats(); renderCurrentInvView();
+  ivInv = null; ivRender();
+  document.getElementById('iv-file').value = '';
+  ivAlert('success', `Added ${units} units: ${added} new SKU${added!==1?'s':''}, ${updated} existing SKU${updated!==1?'s':''} topped up.` + (pending ? ` ${pending} line${pending!==1?'s':''} were not added (not matched).` : ''));
 }
 
 let logSortDir = 'desc';
