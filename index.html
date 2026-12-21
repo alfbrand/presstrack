@@ -890,7 +890,7 @@
 </div><!-- /app-shell -->
 
 <!-- SUPPLIER INVOICE IMPORT SLIDE-OUT -->
-<div class="slideout-overlay" id="slideout-inv" onclick="closeSlideoutIfOutside(event, 'inv')">
+<div class="slideout-overlay" id="slideout-inv">
   <div class="slideout-panel" style="width:min(1040px,100vw)">
     <div class="slideout-header">
       <h2>Import supplier invoice</h2>
@@ -919,7 +919,7 @@
 </div>
 
 <!-- ETSY ORDER IMPORT SLIDE-OUT -->
-<div class="slideout-overlay" id="slideout-etsy" onclick="closeSlideoutIfOutside(event, 'etsy')">
+<div class="slideout-overlay" id="slideout-etsy">
   <div class="slideout-panel" style="width:min(1040px,100vw)">
     <div class="slideout-header">
       <h2>Import Etsy orders</h2>
@@ -1432,6 +1432,15 @@ const BRAND_STYLES   = {
 let customTypes  = JSON.parse(localStorage.getItem('pt_types')   || 'null') || [...DEFAULT_TYPES];
 let customBrands = JSON.parse(localStorage.getItem('pt_brands')  || 'null') || [...DEFAULT_BRANDS];
 let customColors = JSON.parse(localStorage.getItem('pt_colors')  || 'null') || [...DEFAULT_COLORS];
+// Alternate names for colors: { 'Asphalt': ['Charcoal'] } (your name -> supplier/Etsy names)
+let colorAliases = JSON.parse(localStorage.getItem('pt_color_alias') || 'null') || {};
+function saveColorAliases() { localStorage.setItem('pt_color_alias', JSON.stringify(colorAliases)); }
+function colorLabel(c) { const a = colorAliases[c]; return a && a.length ? c + ' (' + a.join(', ') + ')' : c; }
+function colorByAlias(txt) {
+  const lc = (txt||'').trim().toLowerCase(); if(!lc) return '';
+  for(const k in colorAliases) if((colorAliases[k]||[]).some(a => a.toLowerCase() === lc)) return k;
+  return '';
+}
 let customShops     = JSON.parse(localStorage.getItem('pt_shops')      || 'null') || [];
 let shopColors      = JSON.parse(localStorage.getItem('pt_shopcolors') || '{}');
 let customSuppliers = JSON.parse(localStorage.getItem('pt_suppliers') || 'null') || [];
@@ -1864,7 +1873,26 @@ function renderCatColors() {
       ()      => { if(!confirmDelete('color', color)) return; deleteColor(color); renderCatColors(); }
     );
     list.appendChild(item);
+    const alt = document.createElement('div');
+    alt.style.cssText = 'display:flex;align-items:center;gap:6px;margin:-2px 0 8px 10px';
+    alt.innerHTML = '<span style="font-size:11px;color:var(--text2);white-space:nowrap">Also called</span>';
+    const inp = document.createElement('input');
+    inp.type = 'text'; inp.placeholder = 'e.g. Charcoal (comma-separate several)';
+    inp.value = (colorAliases[color]||[]).join(', ');
+    inp.style.cssText = 'flex:1;font-size:12px;padding:4px 7px';
+    inp.onchange = () => saveColorAlias(color, inp.value);
+    alt.appendChild(inp);
+    list.appendChild(alt);
   });
+}
+function saveColorAlias(color, txt) {
+  const names = [...new Set(txt.split(',').map(x=>x.trim()).filter(Boolean))].filter(n => n.toLowerCase() !== color.toLowerCase());
+  const clash = names.find(n => colorByAlias(n) && colorByAlias(n) !== color);
+  if(clash) { alert('"' + clash + '" is already an alternate name for ' + colorByAlias(clash) + '.'); renderCatColors(); return; }
+  const taken = names.find(n => customColors.some(c => c.toLowerCase() === n.toLowerCase()));
+  if(taken) { alert('"' + taken + '" is already one of your colors. Alternate names must be different from your color names.'); renderCatColors(); return; }
+  if(names.length) colorAliases[color] = names; else delete colorAliases[color];
+  saveColorAliases(); updateFilters(); renderCurrentInvView();
 }
 
 function renderCatTypes() {
@@ -2030,6 +2058,7 @@ function renameStyle(brand, oldVal, newVal) {
 function renameColor(oldVal, newVal) {
   if(!newVal || newVal===oldVal) return;
   customColors = customColors.map(v=>v===oldVal?newVal:v);
+  if(colorAliases[oldVal]) { colorAliases[newVal] = colorAliases[oldVal]; delete colorAliases[oldVal]; saveColorAliases(); }
   inventory.forEach(i=>{ if(i.color===oldVal) i.color=newVal; });
   orderLog.forEach(o=>{ if(o.color===oldVal) o.color=newVal; });
   saveOptions(); save(); saveLog();
@@ -2065,7 +2094,7 @@ function deleteStyle(brand, val) {
   brandStyles[brand] = brandStyles[brand].filter(s => s !== val);
   saveOptions();
 }
-function deleteColor(val)    { customColors=customColors.filter(v=>v!==val);    saveOptions(); }
+function deleteColor(val)    { customColors=customColors.filter(v=>v!==val); delete colorAliases[val]; saveColorAliases();   saveOptions(); }
 function deleteType(val)     { customTypes=customTypes.filter(v=>v!==val);      saveOptions(); }
 function deleteShop(val) { customShops=customShops.filter(v=>v!==val); delete shopColors[val]; retiredShops=retiredShops.filter(s=>s!==val); saveRetiredShops(); saveOptions(); }
 function deleteSupplier(val) { customSuppliers=customSuppliers.filter(v=>v!==val); saveOptions(); }
@@ -2312,7 +2341,7 @@ function confirmDeleteSelectedLots() {
   setTimeout(() => { const el = document.getElementById('delete-lots-preview'); if(el) el.innerHTML=''; }, 4000);
 }
 function exportData() {
-  const data = { inventory, orderLog, stockLog, adjustmentLog, reservations, retiredShops, customTypes, customBrands, customColors, customShops, shopColors, customSuppliers, brandStyles, etsyMap, ivMap, exportedAt: new Date().toISOString() };
+  const data = { inventory, orderLog, stockLog, adjustmentLog, reservations, retiredShops, customTypes, customBrands, customColors, customShops, shopColors, customSuppliers, brandStyles, etsyMap, ivMap, colorAliases, exportedAt: new Date().toISOString() };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -2341,7 +2370,8 @@ function importData(e) {
       brandStyles  = data.brandStyles  || {};
       etsyMap      = data.etsyMap      || {};
       ivMap        = data.ivMap        || {};
-      save(); saveLog(); saveStockLog(); saveAdjLog(); saveEtsyMap(); saveIvMap(); saveOptions();
+      colorAliases = data.colorAliases || {};
+      save(); saveLog(); saveStockLog(); saveAdjLog(); saveEtsyMap(); saveIvMap(); saveColorAliases(); saveOptions();
       closeSettings();
       showTab('inventory');
       alert('Backup imported successfully!');
@@ -2367,7 +2397,7 @@ function buildFilterSelect(id, allLabel, vals) {
   const el = document.getElementById(id); if(!el) return;
   const cur = el.value;
   el.innerHTML = `<option value="">All ${allLabel}</option>` +
-    [...new Set(vals)].filter(Boolean).sort().map(v=>`<option${v===cur?' selected':''}>${v}</option>`).join('');
+    [...new Set(vals)].filter(Boolean).sort().map(v=>`<option value="${v}"${v===cur?' selected':''}>${id==='filter-color'?colorLabel(v):v}</option>`).join('');
 }
 
 // ── COMBO HANDLERS ─────────────────────────────────────────────────
@@ -3504,7 +3534,7 @@ function renderTable() {
           const tr = document.createElement('tr');
           if(i.watch && avail<=lowThreshold) tr.style.background = 'var(--warn-bg)';
           tr.innerHTML = `
-            <td title="${i.color}">${i.color}</td>
+            <td title="${colorLabel(i.color)}">${colorLabel(i.color)}</td>
             <td style="font-weight:600">${i.size}</td>
             <td class="qty-cell">${qtyDisplay}</td>
             <td style="font-size:12px">${costStr}${lotLabel}</td>
@@ -3578,7 +3608,7 @@ function renderReorderPanel() {
     const statusText  = qty === 0 ? 'OUT OF STOCK' : `${qty} left`;
     const statusColor = qty === 0 ? 'var(--danger-text)' : 'var(--warn-text)';
     itemsHtml += `<div class="reorder-item">
-      <div class="reorder-item-name">${i.brand}${i.style?' <span class="style-tag">'+i.style+'</span>':''} ${i.color} ${i.size} <span style="color:var(--text2);font-weight:400;font-size:12px">(${i.type})</span></div>
+      <div class="reorder-item-name">${i.brand}${i.style?' <span class="style-tag">'+i.style+'</span>':''} ${colorLabel(i.color)} ${i.size} <span style="color:var(--text2);font-weight:400;font-size:12px">(${i.type})</span></div>
       <div class="reorder-item-qty" style="color:${statusColor}">${statusText}</div>
     </div>`;
   });
@@ -3706,7 +3736,7 @@ function renderColorGrid() {
   let html = `<div class="pivot-wrap"><table>
     <thead><tr>
       <th class="row-header">Brand / Style</th>
-      ${colors.map(c=>`<th>${c}</th>`).join('')}
+      ${colors.map(c=>`<th>${colorLabel(c)}</th>`).join('')}
       <th class="pivot-total-col">Total</th>
     </tr></thead><tbody>`;
 
@@ -4564,7 +4594,7 @@ function etsyColorPool() { return etsyUniq([...customColors, ...inventory.map(i=
 function etsyMatchColor(c) {
   const lc = (c||'').trim().toLowerCase(); if(!lc) return '';
   if(etsyMap['C|'+lc]) return etsyMap['C|'+lc];
-  return etsyColorPool().find(x => x.toLowerCase() === lc) || '';
+  return etsyColorPool().find(x => x.toLowerCase() === lc) || colorByAlias(lc);
 }
 
 // ── inventory option helpers ──
@@ -4994,7 +5024,7 @@ function ivColor(r) {
   const cc = ivMap['CC|' + r.styleCode + '|' + r.colorCode]; if(cc) return cc;
   const lc = (r.colorText||'').toLowerCase(); if(!lc) return '';
   if(ivMap['CA|' + lc]) return ivMap['CA|' + lc];
-  return etsyColorPool().find(c => c.toLowerCase() === lc) || '';
+  return etsyColorPool().find(c => c.toLowerCase() === lc) || colorByAlias(lc);
 }
 function ivStatus(r) {
   r.blank = ivBlank(r); r.color = ivColor(r); r.item = null;
