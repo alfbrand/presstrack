@@ -1435,7 +1435,14 @@ let customColors = JSON.parse(localStorage.getItem('pt_colors')  || 'null') || [
 // Alternate names for colors: { 'Asphalt': ['Charcoal'] } (your name -> supplier/Etsy names)
 let colorAliases = JSON.parse(localStorage.getItem('pt_color_alias') || 'null') || {};
 function saveColorAliases() { localStorage.setItem('pt_color_alias', JSON.stringify(colorAliases)); }
-function colorLabel(c) { const a = colorAliases[c]; return a && a.length ? c + ' (' + a.join(', ') + ')' : c; }
+// Colors are interchangeable both ways: if Asphalt lists Charcoal, then Charcoal is also "Asphalt".
+function colorEquiv(c) {
+  const out = new Set(colorAliases[c] || []);
+  for(const k in colorAliases) if((colorAliases[k]||[]).includes(c)) { out.add(k); colorAliases[k].forEach(x => out.add(x)); }
+  out.delete(c); return [...out];
+}
+function colorLabel(c) { const e = colorEquiv(c); return e.length ? c + ' (' + e.join(', ') + ')' : c; }
+function colorSame(a, b) { return a === b || colorEquiv(a).some(x => x.toLowerCase() === (b||'').toLowerCase()); }
 function colorByAlias(txt) {
   const lc = (txt||'').trim().toLowerCase(); if(!lc) return '';
   for(const k in colorAliases) if((colorAliases[k]||[]).some(a => a.toLowerCase() === lc)) return k;
@@ -1877,20 +1884,21 @@ function renderCatColors() {
     alt.style.cssText = 'display:flex;align-items:center;gap:6px;margin:-2px 0 8px 10px';
     alt.innerHTML = '<span style="font-size:11px;color:var(--text2);white-space:nowrap">Also called</span>';
     const inp = document.createElement('input');
-    inp.type = 'text'; inp.placeholder = 'e.g. Charcoal (comma-separate several)';
+    inp.type = 'text'; inp.placeholder = 'Same color, other names (e.g. Charcoal)';
     inp.value = (colorAliases[color]||[]).join(', ');
     inp.style.cssText = 'flex:1;font-size:12px;padding:4px 7px';
     inp.onchange = () => saveColorAlias(color, inp.value);
     alt.appendChild(inp);
+    const rev = colorEquiv(color).filter(x => !(colorAliases[color]||[]).includes(x));
+    if(rev.length) { const h = document.createElement('span'); h.style.cssText='font-size:11px;color:var(--text2);white-space:nowrap'; h.textContent = '+ linked: ' + rev.join(', '); alt.appendChild(h); }
     list.appendChild(alt);
   });
 }
 function saveColorAlias(color, txt) {
   const names = [...new Set(txt.split(',').map(x=>x.trim()).filter(Boolean))].filter(n => n.toLowerCase() !== color.toLowerCase());
-  const clash = names.find(n => colorByAlias(n) && colorByAlias(n) !== color);
-  if(clash) { alert('"' + clash + '" is already an alternate name for ' + colorByAlias(clash) + '.'); renderCatColors(); return; }
-  const taken = names.find(n => customColors.some(c => c.toLowerCase() === n.toLowerCase()));
-  if(taken) { alert('"' + taken + '" is already one of your colors. Alternate names must be different from your color names.'); renderCatColors(); return; }
+  const canon = n => customColors.find(c => c.toLowerCase() === n.toLowerCase()) || colorByAlias(n) || n;
+  const clash = names.find(n => { const e = colorEquiv(canon(n)); return e.length && !e.includes(color) && !(colorAliases[color]||[]).some(x => x.toLowerCase() === n.toLowerCase()); });
+  if(clash) { alert('"' + clash + '" is already linked to ' + colorEquiv(clash).join(', ') + '. Link it there instead, or remove that link first.'); renderCatColors(); return; }
   if(names.length) colorAliases[color] = names; else delete colorAliases[color];
   saveColorAliases(); updateFilters(); renderCurrentInvView();
 }
@@ -3327,7 +3335,7 @@ function renderTable() {
     if(ft  && i.type  !== ft)  return false;
     if(fb  && i.brand !== fb)  return false;
     if(fst && i.style !== fst) return false;
-    if(fc  && i.color !== fc)  return false;
+    if(fc  && !colorSame(i.color, fc))  return false;
     if(fs  && i.size  !== fs)  return false;
     if(fstatus) {
       const avail = availableQty(i);
